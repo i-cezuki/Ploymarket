@@ -29,7 +29,7 @@ class PolymarketClobClient:
     def __init__(self):
         self.client = ClobClient(
             CLOB_API_URL,
-            key=CLOB_API_KEY,
+            key=PRIVATE_KEY,
             chain_id=CHAIN_ID,
             signature_type=2,  # POLY_GNOSIS_SAFE
             funder=FUNDER_ADDRESS,
