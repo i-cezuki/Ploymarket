@@ -9,7 +9,6 @@ Usage:
 """
 
 import argparse
-import signal
 import sys
 import time
 import logging
@@ -24,14 +23,6 @@ from src.market_scanner import MarketScanner
 
 logger = logging.getLogger(__name__)
 
-running = True
-
-
-def signal_handler(sig, frame):
-    global running
-    logger.info("Shutdown signal received, stopping after current cycle...")
-    running = False
-
 
 def main():
     parser = argparse.ArgumentParser(description="Poly-Split Arb Bot")
@@ -44,9 +35,6 @@ def main():
         logger.info("=== PSA Bot starting in DRY RUN mode ===")
     else:
         logger.info("=== PSA Bot starting in LIVE mode ===")
-
-    signal.signal(signal.SIGINT, signal_handler)
-    signal.signal(signal.SIGTERM, signal_handler)
 
     # Initialize components
     clob = PolymarketClobClient()
@@ -65,56 +53,61 @@ def main():
         sys.exit(1)
 
     cycle = 0
-    while running:
-        cycle += 1
+    try:
+        while True:
+            cycle += 1
 
-        try:
-            # Refresh market list periodically
-            markets = scanner.refresh_markets(refresh_interval=MARKET_REFRESH_SECONDS)
+            try:
+                # Refresh market list periodically
+                markets = scanner.refresh_markets(refresh_interval=MARKET_REFRESH_SECONDS)
 
-            if not markets:
-                logger.warning("No active markets found, retrying...")
-                time.sleep(SCAN_INTERVAL_SECONDS)
-                continue
+                if not markets:
+                    logger.warning("No active markets found, retrying...")
+                    time.sleep(SCAN_INTERVAL_SECONDS)
+                    continue
 
-            # Scan each market for arb opportunities
-            opportunities = []
-            for market in markets:
-                opp = detector.scan_market(market)
-                if opp:
-                    opportunities.append(opp)
+                # Scan each market for arb opportunities
+                opportunities = []
+                for market in markets:
+                    opp = detector.scan_market(market)
+                    if opp:
+                        opportunities.append(opp)
 
-            if opportunities:
-                # Sort by estimated profit (best first)
-                opportunities.sort(key=lambda o: o.estimated_profit_usdc, reverse=True)
+                if opportunities:
+                    # Sort by estimated profit (best first)
+                    opportunities.sort(key=lambda o: o.estimated_profit_usdc, reverse=True)
 
-                logger.info(
-                    "Cycle %d: found %d opportunities (best: $%.4f)",
-                    cycle, len(opportunities), opportunities[0].estimated_profit_usdc,
-                )
-
-                # Execute the best opportunity
-                best = opportunities[0]
-                executor.execute(best, dry_run=args.dry_run)
-            else:
-                if cycle % 20 == 0:  # Log every ~60s at 3s intervals
                     logger.info(
-                        "Cycle %d: scanned %d markets, no opportunities",
-                        cycle, len(markets),
+                        "Cycle %d: found %d opportunities (best: $%.4f)",
+                        cycle, len(opportunities), opportunities[0].estimated_profit_usdc,
                     )
 
-            # Print P&L summary periodically
-            if cycle % 100 == 0:
-                tracker.print_summary()
+                    # Execute the best opportunity
+                    best = opportunities[0]
+                    executor.execute(best, dry_run=args.dry_run)
+                else:
+                    if cycle % 20 == 0:  # Log every ~60s at 3s intervals
+                        logger.info(
+                            "Cycle %d: scanned %d markets, no opportunities",
+                            cycle, len(markets),
+                        )
 
-        except Exception as e:
-            logger.error("Error in main loop: %s", e, exc_info=True)
+                # Print P&L summary periodically
+                if cycle % 100 == 0:
+                    tracker.print_summary()
 
-        time.sleep(SCAN_INTERVAL_SECONDS)
+            except KeyboardInterrupt:
+                raise
+            except Exception as e:
+                logger.error("Error in main loop: %s", e, exc_info=True)
 
-    # Cleanup
-    logger.info("Bot stopped.")
+            time.sleep(SCAN_INTERVAL_SECONDS)
+
+    except KeyboardInterrupt:
+        logger.info("Shutdown signal received.")
+
     tracker.print_summary()
+    logger.info("Bot stopped.")
 
 
 if __name__ == "__main__":
